@@ -1,0 +1,5 @@
+.claude/
+.DS_Store
+*.json.backup
+money-backup-*.json
+Money import.json

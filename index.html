@@ -1,0 +1,797 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Money</title>
+<meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#131412" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Money">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+/* Layout: one column, balances first, then caps, insights, transactions, report, backup. Add/edit is a full-screen one-question-per-step sheet. */
+:root {
+  --bg: #f6f5f1; --panel: #ffffff; --fg: #1d1f1c; --muted: #6b6f68;
+  --line: #e3e2dc; --accent: #2f6f5e; --on-accent: #ffffff;
+  --good: #2f7d4f; --warn: #b7791f; --bad: #b03a2e;
+  --display: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, sans-serif;
+  --body: system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #131412; --panel: #1c1d1a; --fg: #ecebe6; --muted: #9a9e96;
+    --line: #2e302c; --accent: #6cc3a8; --on-accent: #0f1a16;
+    --good: #6cc38a; --warn: #e0a84a; --bad: #e07a6e; color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 var(--body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-top: calc(env(safe-area-inset-top, 0px) + 16px);
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 20px);
+}
+[hidden] { display: none !important; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+main { max-width: 760px; margin: 0 auto; display: grid; gap: 16px; }
+header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.hbtns { display: flex; gap: 8px; }
+h1, h2 { font-family: var(--display); margin: 0; text-wrap: balance; }
+h1 { font-size: 26px; } h2 { font-size: 24px; }
+.sub { color: var(--muted); margin: 2px 0 0; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; min-width: 0; }
+.label { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.big { font-family: var(--display); font-size: 34px; font-weight: 600; font-variant-numeric: tabular-nums; margin: 4px 0; }
+.big small { font-size: 14px; color: var(--muted); font-weight: 500; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.inout { display: flex; gap: 16px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; flex-wrap: wrap; }
+.note { color: var(--muted); font-size: 13px; margin: 4px 0 0; }
+.pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; margin-top: 8px; }
+.pill.ok { background: color-mix(in srgb, var(--good) 18%, transparent); color: var(--good); }
+.pill.warn { background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(--warn); }
+.pill.bad { background: color-mix(in srgb, var(--bad) 18%, transparent); color: var(--bad); }
+.name .pill { margin: 0 0 0 6px; }
+.warn { color: var(--warn); } .bad { color: var(--bad); }
+.row { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.row:first-of-type { border-top: 0; }
+.name { min-width: 0; overflow-wrap: anywhere; }
+.amt { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bar { grid-column: 1 / -1; height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+.bar > span { display: block; height: 100%; background: var(--accent); }
+.bar.inc > span { background: var(--good); }
+.bar.cap-warn > span { background: var(--warn); } .bar.cap-bad > span { background: var(--bad); }
+.lead { font-size: 15px; margin: 10px 0 2px; }
+.lead b { font-weight: 600; }
+.smart { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
+.smart > div { min-width: 0; }
+.smart b { display: block; font-variant-numeric: tabular-nums; font-weight: 600; font-size: 15px; }
+.icon { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: var(--line); font-size: 13px; margin-right: 8px; vertical-align: middle; }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+.empty { color: var(--muted); padding: 8px 0; }
+.in { color: var(--good); }
+.txlist { list-style: none; margin: 4px 0 0; padding: 0; }
+.txrow { width: 100%; display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; text-align: left;
+  border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; padding: 12px 4px; }
+.txlist li:first-child .txrow { border-top: 0; }
+.txrow:hover { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.txrow .icon { margin: 0; }
+.txmain { display: grid; min-width: 0; }
+.txtitle { font-weight: 500; overflow-wrap: anywhere; }
+.txsub { color: var(--muted); font-size: 12px; }
+button, .btn { font: inherit; color: inherit; cursor: pointer; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); padding: 10px 16px; display: inline-block; }
+button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
+button.danger { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, transparent); }
+button:disabled { opacity: .5; cursor: default; }
+button:focus-visible, .btn:focus-within, input:focus-visible, select:focus-visible, .col:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.linkbtn { border: 0; background: none; padding: 4px; color: var(--accent); }
+.formrow { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); align-items: center; }
+.formrow select, .formrow input { font: inherit; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); min-width: 0; }
+.formrow input[type="number"] { width: 110px; }
+.err { color: var(--bad); font-weight: 600; margin: 0; min-height: 1.5em; }
+.nudge { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); background: color-mix(in srgb, var(--warn) 10%, var(--panel)); }
+.nudge.bad { border-color: color-mix(in srgb, var(--bad) 45%, transparent); background: color-mix(in srgb, var(--bad) 10%, var(--panel)); }
+.nudge p { margin: 0; min-width: 0; flex: 1 1 220px; }
+.nudges { display: grid; gap: 10px; }
+.nudges:empty { display: none; }
+.confirm { display: grid; gap: 10px; margin-top: 12px; }
+.confirm p { margin: 0; }
+.confirm div { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* Lock screen */
+.lock { min-height: calc(100dvh - 60px); display: grid; place-items: center; }
+.lock-in { width: min(340px, 100%); display: grid; gap: 12px; text-align: center; }
+.appicon { width: 72px; height: 72px; border-radius: 18px; margin: 0 auto 4px; background: url("icon-192.png") center / cover; }
+.lock-in input { font: inherit; font-size: 18px; padding: 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); text-align: center; width: 100%; }
+.lock-in .note { text-align: left; }
+
+@media (max-width: 600px) {
+  #add-btn { position: fixed; z-index: 10; right: max(16px, env(safe-area-inset-right, 0px));
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px)); padding: 14px 20px; border-radius: 999px;
+    box-shadow: 0 6px 20px color-mix(in srgb, var(--accent) 35%, transparent); }
+  main { padding-bottom: 72px; }
+  .big { font-size: 28px; }
+}
+
+/* Wizard sheet */
+.sheet { position: fixed; inset: 0; z-index: 20; background: var(--bg); overflow-y: auto;
+  padding: calc(env(safe-area-inset-top, 0px) + 20px) max(16px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 20px) max(16px, env(safe-area-inset-left, 0px)); }
+.sheet-in { max-width: 520px; margin: 0 auto; display: grid; gap: 20px; min-height: 100%; grid-template-rows: auto auto 1fr auto; }
+.progress { display: flex; gap: 4px; }
+.progress span { flex: 1; height: 4px; border-radius: 2px; background: var(--line); }
+.progress span.on { background: var(--accent); }
+.step-meta { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 13px; }
+.choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; align-content: start; }
+.choice { padding: 16px 12px; text-align: left; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.choice[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--panel)); }
+.choice .icon { margin: 0; flex: none; }
+.sheet input[type="text"], .sheet input[type="date"] { font: inherit; font-size: 18px; width: 100%; padding: 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); }
+.newcat { display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 16px; }
+.glyphs { display: flex; flex-wrap: wrap; gap: 6px; }
+.glyphs button { width: 40px; height: 40px; padding: 0; }
+.glyphs button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.foot { display: flex; gap: 10px; justify-content: space-between; flex-wrap: wrap; }
+.foot .grow { flex: 1; }
+
+/* Digit wheel */
+.wheel { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.wheel-col { display: grid; gap: 6px; text-align: center; min-width: 0; }
+.wheel-col .label { font-size: 11px; }
+.col { height: 156px; overflow-y: auto; scroll-snap-type: y mandatory; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); scrollbar-width: none; }
+.col::-webkit-scrollbar { display: none; }
+.col div { height: 52px; display: grid; place-items: center; scroll-snap-align: center; font: 600 28px var(--display); font-variant-numeric: tabular-nums; color: var(--muted); }
+.col div.pad { scroll-snap-align: none; }
+.col div.sel { color: var(--fg); }
+.col-wrap { position: relative; }
+.col-wrap::after { content: ""; position: absolute; left: 4px; right: 4px; top: 52px; height: 52px; border-block: 2px solid var(--accent); border-radius: 6px; pointer-events: none; }
+.total { font: 600 36px var(--display); text-align: center; font-variant-numeric: tabular-nums; }
+.total small { font-size: 16px; color: var(--muted); }
+.avail { text-align: center; color: var(--muted); margin: 0; }
+.avail.warn { color: var(--warn); } .avail.bad { color: var(--bad); font-weight: 600; }
+.review div { display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.review div:first-child { border-top: 0; }
+.review dt { color: var(--muted); } .review dd { margin: 0; text-align: right; overflow-wrap: anywhere; min-width: 0; }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+</head>
+<body>
+
+<section class="lock" id="lock" aria-labelledby="lock-title">
+  <form class="lock-in" id="lock-form">
+    <div class="appicon" aria-hidden="true"></div>
+    <h1 id="lock-title">Money</h1>
+    <p class="sub" id="lock-msg">Enter your passcode.</p>
+    <input type="password" id="pass1" aria-label="Passcode" placeholder="Passcode" autocomplete="current-password" required>
+    <input type="password" id="pass2" aria-label="Repeat passcode" placeholder="Repeat passcode" autocomplete="new-password" hidden>
+    <button class="primary" type="submit" id="lock-btn">Unlock</button>
+    <p class="err" id="lock-err" role="alert"></p>
+    <p class="note" id="lock-warn" hidden>Your data is encrypted with this passcode. If you forget it, the data can't be recovered, so keep backups.</p>
+  </form>
+</section>
+
+<main id="home" hidden>
+  <header>
+    <div>
+      <h1>Money</h1>
+      <p class="sub" id="today"></p>
+    </div>
+    <div class="hbtns">
+      <button type="button" id="lock-now">Lock</button>
+      <button class="primary" id="add-btn" type="button">+ Add entry</button>
+    </div>
+  </header>
+
+  <div class="nudges" id="nudges" aria-live="polite"></div>
+
+  <section class="stats" aria-label="Balances">
+    <div class="card" id="card-TND"></div>
+    <div class="card" id="card-EUR"></div>
+    <div class="card" id="card-fx"></div>
+  </section>
+
+  <section class="card">
+    <div class="label">Monthly caps</div>
+    <p class="note">Spending this month against each cap.</p>
+    <div id="caps"></div>
+    <form class="formrow" id="cap-form">
+      <select id="cap-cat" aria-label="Category"></select>
+      <select id="cap-cur" aria-label="Currency"><option>TND</option><option>EUR</option></select>
+      <input id="cap-amt" type="number" min="1" step="1" inputmode="numeric" placeholder="Amount" aria-label="Cap amount">
+      <button type="submit">Set cap</button>
+    </form>
+    <p class="err" id="cap-err" role="alert"></p>
+  </section>
+
+  <section class="card">
+    <div class="label">Insights</div>
+    <div class="cols" id="insights"></div>
+  </section>
+
+  <section class="card">
+    <div class="label">Transactions</div>
+    <ul class="txlist" id="tx"></ul>
+  </section>
+
+  <section class="card">
+    <div class="label">Monthly report</div>
+    <p class="note">An Excel file with totals, categories, caps and notes on your habits for the month.</p>
+    <div class="formrow">
+      <select id="rep-month" aria-label="Month"></select>
+      <button type="button" id="rep-btn">Download Excel</button>
+    </div>
+    <p class="err" id="rep-err" role="alert"></p>
+  </section>
+
+  <section class="card">
+    <div class="label">Backup and sync</div>
+    <p class="note" id="sync-note"></p>
+    <div class="formrow">
+      <button type="button" id="backup-btn">Back up</button>
+      <label class="btn" for="restore-file">Restore from file</label>
+      <input type="file" id="restore-file" accept=".json,application/json" class="vh">
+    </div>
+    <div class="confirm" id="restore-confirm" hidden>
+      <p id="restore-text"></p>
+      <div><button type="button" class="danger" id="restore-yes">Replace this device's data</button><button type="button" id="restore-no">Cancel</button></div>
+    </div>
+    <p class="err" id="sync-err" role="alert"></p>
+  </section>
+</main>
+
+<div class="sheet" id="wiz" hidden role="dialog" aria-modal="true" aria-labelledby="wiz-title">
+  <div class="sheet-in">
+    <div class="progress" id="wiz-progress"></div>
+    <div class="step-meta"><span id="wiz-count"></span><button class="linkbtn" id="wiz-cancel" type="button">Cancel</button></div>
+    <div style="display:grid;gap:16px;align-content:start">
+      <h2 id="wiz-title"></h2>
+      <div id="wiz-body"></div>
+      <p class="err" id="wiz-err" role="alert"></p>
+    </div>
+    <div class="foot">
+      <button id="wiz-back" type="button">Back</button>
+      <button class="danger" id="wiz-del" type="button" hidden>Delete</button>
+      <span class="grow"></span>
+      <button class="primary" id="wiz-next" type="button">Next</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const KEY = "money-data";          // encrypted app data
+const FX_KEY = "money-fx";         // cached exchange rate (not private)
+const FLOOR = { TND: 50 };         // warn below this balance
+const GLYPHS = ["♪","⛽","◇","☕","₮","⌂","✈","♥","★","⚑","▲","●","✂","⚙","☎","✎"];
+const DEFAULT_CATS = [
+  { name: "Allowance", icon: "₮" }, { name: "Music", icon: "♪" }, { name: "Car", icon: "⛽" },
+  { name: "Clothes", icon: "◇" }, { name: "Daily", icon: "☕" }, { name: "Music videos", icon: "▲" },
+  { name: "Team gear", icon: "⚑" }, { name: "Projects", icon: "★" },
+];
+const DEFAULT_CAPS = [
+  { cat: "Music videos", cur: "TND", amt: 100 }, { cat: "Projects", cur: "TND", amt: 200 }, { cat: "Clothes", cur: "TND", amt: 100 },
+];
+const fresh = () => ({ cats: structuredClone(DEFAULT_CATS), caps: structuredClone(DEFAULT_CAPS), tx: [], lastReport: "", lastBackup: "" });
+const fill = d => ({ ...fresh(), ...d }); // older or imported data may miss fields
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmt = n => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+let data, key, salt, pass;
+const iconOf = name => (data.cats.find(c => c.name === name) || {}).icon || "●";
+
+/* ---------- Money math (pure) ---------- */
+const localISO = (d = new Date()) => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+const shift = (iso, n) => { const d = new Date(iso + "T00:00"); d.setDate(d.getDate() + n); return localISO(d); };
+const day = iso => new Date(iso + "T00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+const monthName = m => new Date(m + "-01T00:00").toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+const prevMonthOf = m => { const d = new Date(m + "-01T00:00"); d.setMonth(d.getMonth() - 1); return localISO(d).slice(0, 7); };
+const sumOf = list => list.reduce((s, t) => s + t.amt, 0);
+
+// Balance in one currency; skipId leaves out the entry being edited.
+function balance(tx, cur, skipId) {
+  return tx.filter(t => t.cur === cur && t.id !== skipId).reduce((s, t) => s + (t.type === "in" ? t.amt : -t.amt), 0);
+}
+function spentSince(tx, cur, fromISO, cat, skipId) {
+  return sumOf(tx.filter(t => t.cur === cur && t.type === "out" && t.date >= fromISO && (!cat || t.cat === cat) && t.id !== skipId));
+}
+function catTotals(list) {
+  const o = {};
+  list.filter(t => t.type === "out").forEach(t => o[t.cat] = (o[t.cat] || 0) + t.amt);
+  return o;
+}
+// Days until balance reaches the floor, at the average daily spend of the last 30 days.
+function runway(tx, cur, floor, todayISO) {
+  const daily = spentSince(tx, cur, shift(todayISO, -29)) / 30;
+  const room = balance(tx, cur) - floor;
+  if (room <= 0) return { days: 0, daily };
+  if (!daily) return { days: Infinity, daily };
+  return { days: Math.floor(room / daily), daily };
+}
+// shortcut: ignores upcoming recurring bills, add them once recurring entries exist.
+function safeToday(tx, cur, floor, todayISO) {
+  const d = new Date(todayISO + "T00:00");
+  const daysLeft = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() - d.getDate() + 1;
+  return Math.max(0, (balance(tx, cur) - floor) / daysLeft);
+}
+// Plain-language notes on one month's habits.
+function monthNotes(tx, caps, m) {
+  const notes = [], pm = prevMonthOf(m);
+  for (const cur of ["TND", "EUR"]) {
+    const mt = tx.filter(t => t.cur === cur && t.date.startsWith(m));
+    const inn = sumOf(mt.filter(t => t.type === "in")), out = sumOf(mt.filter(t => t.type === "out"));
+    if (!inn && !out) continue;
+    if (out > inn) notes.push(`${cur}: you spent ${fmt(out - inn)} ${cur} more than came in.`);
+    else notes.push(`${cur}: you kept ${fmt(inn - out)} ${cur}, ${Math.round((inn - out) / inn * 100)}% of what came in.`);
+    const by = catTotals(mt), top = Object.entries(by).sort((a, b) => b[1] - a[1]);
+    if (top.length) notes.push(`${cur}: biggest spend was ${top[0][0]}, ${Math.round(top[0][1] / out * 100)}% of spending.`);
+    const prev = catTotals(tx.filter(t => t.cur === cur && t.date.startsWith(pm)));
+    if (Object.keys(prev).length) {
+      const up = Object.entries(by).map(([c, v]) => [c, v - (prev[c] || 0)]).sort((a, b) => b[1] - a[1])[0];
+      if (up && up[1] > 0) notes.push(`${cur}: ${up[0]} went up ${fmt(up[1])} ${cur} compared with ${monthName(pm)}.`);
+    }
+    caps.filter(c => c.cur === cur && (by[c.cat] || 0) > c.amt)
+        .forEach(c => notes.push(`${cur}: over the ${c.cat} cap, ${fmt(by[c.cat])} of ${fmt(c.amt)} ${cur}.`));
+  }
+  return notes.length ? notes : ["No entries this month."];
+}
+// Rows for the two report sheets.
+function reportSheets(d, m) {
+  const mt = d.tx.filter(t => t.date.startsWith(m));
+  const summary = [[`Money report: ${monthName(m)}`], [], ["Currency", "Income", "Spent", "Net"]];
+  for (const cur of ["TND", "EUR"]) {
+    const c = mt.filter(t => t.cur === cur), inn = sumOf(c.filter(t => t.type === "in")), out = sumOf(c.filter(t => t.type === "out"));
+    summary.push([cur, inn, out, inn - out]);
+  }
+  summary.push([], ["Spending by category"], ["Currency", "Category", "Spent", "Share"]);
+  for (const cur of ["TND", "EUR"]) {
+    const by = catTotals(mt.filter(t => t.cur === cur)), total = Object.values(by).reduce((s, v) => s + v, 0);
+    Object.entries(by).sort((a, b) => b[1] - a[1]).forEach(([cat, v]) => summary.push([cur, cat, v, Math.round(v / total * 100) + "%"]));
+  }
+  summary.push([], ["Caps"], ["Category", "Currency", "Spent", "Cap", "Status"]);
+  d.caps.forEach(c => {
+    const used = catTotals(mt.filter(t => t.cur === c.cur))[c.cat] || 0;
+    summary.push([c.cat, c.cur, used, c.amt, used > c.amt ? "Over cap" : used >= c.amt * 0.8 ? "Close to cap" : "OK"]);
+  });
+  summary.push([], ["Notes"], ...monthNotes(d.tx, d.caps, m).map(n => [n]));
+  const rows = [["Date", "Type", "Currency", "Category", "Description", "Amount"],
+    ...[...mt].sort((a, b) => a.date.localeCompare(b.date)).map(t => [t.date, t.type === "in" ? "Income" : "Expense", t.cur, t.cat, t.desc, t.amt])];
+  return { summary, rows };
+}
+
+{ // self-checks on a made-up month, as of 8 Dec 2026
+  const F = [
+    { id: "a", date: "2026-11-02", type: "in",  cur: "TND", cat: "Pay",   desc: "", amt: 300 },
+    { id: "b", date: "2026-11-20", type: "out", cur: "TND", cat: "Food",  desc: "", amt: 90 },
+    { id: "c", date: "2026-11-25", type: "out", cur: "TND", cat: "Food",  desc: "", amt: 60 },
+    { id: "d", date: "2026-11-03", type: "in",  cur: "EUR", cat: "Music", desc: "", amt: 40 },
+    { id: "e", date: "2026-10-10", type: "out", cur: "TND", cat: "Food",  desc: "", amt: 100 },
+    { id: "f", date: "2026-10-01", type: "in",  cur: "TND", cat: "Pay",   desc: "", amt: 100 },
+  ];
+  const ok = (c, m) => console.assert(c, m);
+  ok(balance(F, "TND") === 150 && balance(F, "TND", "b") === 240, "balance and edit exclusion");
+  const r = runway(F, "TND", 50, "2026-12-08");
+  ok(r.daily === 5 && r.days === 20, "runway: 100 room at 5/day = 20 days");
+  ok(runway(F, "EUR", 0, "2026-12-08").days === Infinity, "no EUR spending = no limit");
+  ok(Math.abs(safeToday(F, "TND", 50, "2026-12-08") - 100 / 24) < 1e-9, "100 over 24 days left");
+  const n = monthNotes(F, [{ cat: "Food", cur: "TND", amt: 120 }], "2026-11");
+  ok(n.includes("TND: you kept 150.00 TND, 50% of what came in."), "kept note");
+  ok(n.includes("TND: Food went up 50.00 TND compared with October 2026."), "month-over-month note");
+  ok(n.includes("TND: over the Food cap, 150.00 of 120.00 TND."), "cap note");
+  ok(n.includes("EUR: you kept 40.00 EUR, 100% of what came in."), "EUR note");
+  const s = reportSheets({ tx: F, caps: [] }, "2026-11");
+  ok(JSON.stringify(s.summary[3]) === '["TND",300,150,150]' && s.rows.length === 5, "report sheets");
+  ok(prevMonthOf("2026-01") === "2025-12", "previous month across a year");
+}
+
+/* ---------- Encryption: AES-GCM with a key from the passcode (PBKDF2) ---------- */
+const enc = new TextEncoder(), dec = new TextDecoder();
+const b64 = u8 => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(s); };
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function deriveKey(p, saltBytes) {
+  const base = await crypto.subtle.importKey("raw", enc.encode(p), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name: "PBKDF2", salt: saltBytes, iterations: 310000, hash: "SHA-256" },
+    base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+}
+async function seal(k, saltBytes, obj) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, k, enc.encode(JSON.stringify(obj))));
+  return { app: "money", v: 1, savedAt: new Date().toISOString(), salt: b64(saltBytes), iv: b64(iv), ct: b64(ct) };
+}
+async function unseal(k, box) {
+  return JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(box.iv) }, k, unb64(box.ct))));
+}
+
+// Saves run one after another so a slow save never overwrites a newer one.
+let chain = Promise.resolve();
+function save() {
+  chain = chain.then(async () => {
+    localStorage.setItem(KEY, JSON.stringify(await seal(key, salt, data)));
+    saveFailed = false;
+  }).catch(() => { saveFailed = true; renderNudges(); });
+  return chain;
+}
+let saveFailed = false;
+
+/* ---------- Rendering ---------- */
+function smartBlock(cur) {
+  const now = localISO(), floor = FLOOR[cur] || 0, r = runway(data.tx, cur, floor, now);
+  const rw = r.days === Infinity ? `<b>No spending in 30 days</b>`
+    : r.days === 0 ? (floor ? `<b class="bad">At ${floor} ${cur} floor now</b>` : `<b>No ${cur} left</b>`)
+    : `<b class="${r.days <= 7 ? "warn" : ""}">Hits ${floor} ${cur} on ${day(shift(now, r.days))}</b><span class="txsub">${r.days} days at ${fmt(r.daily)} ${cur}/day</span>`;
+  return `<div class="smart"><div><span class="label">Safe to spend today</span><b>${fmt(safeToday(data.tx, cur, floor, now))} ${cur}</b></div>
+    <div><span class="label">Runway</span>${rw}</div></div>`;
+}
+
+let fx = (() => { try { return JSON.parse(localStorage.getItem(FX_KEY)); } catch { return null; } })();
+function renderFx() {
+  const tnd = balance(data.tx, "TND"), eur = balance(data.tx, "EUR");
+  $("card-fx").innerHTML = fx
+    ? `<div class="label">Everything in TND</div><div class="big">${fmt(tnd + eur * fx.rate)} <small>TND</small></div>
+       <div class="inout"><span>1 EUR = ${fx.rate.toFixed(3)} TND</span><span>Rate from ${day(localISO(new Date(fx.date)))}</span></div>`
+    : `<div class="label">Everything in TND</div><p class="note">Needs internet once to load the EUR to TND rate.</p>`;
+}
+async function refreshFx() {
+  try {
+    const j = await (await fetch("https://open.er-api.com/v6/latest/EUR")).json();
+    if (j.result === "success" && j.rates && j.rates.TND > 0) {
+      fx = { rate: j.rates.TND, date: j.time_last_update_unix * 1000 };
+      try { localStorage.setItem(FX_KEY, JSON.stringify(fx)); } catch {}
+      if (data) renderFx();
+    }
+  } catch {} // offline: keep the cached rate
+}
+
+function renderNudges() {
+  const out = [], now = localISO(), m = now.slice(0, 7), pm = prevMonthOf(m);
+  if (saveFailed) out.push(["bad", "Couldn't save on this device. Make a backup now so nothing is lost.", "backup", "Back up"]);
+  if (data.tx.some(t => t.date.startsWith(pm)) && data.lastReport < pm)
+    out.push(["", `Your ${monthName(pm)} report is ready.`, "report", "Download"]);
+  if (new Date().getHours() >= 18 && !data.tx.some(t => t.date === now))
+    out.push(["", "Nothing logged today. Add today's spending before you forget.", "add", "Add entry"]);
+  if (data.tx.length && (!data.lastBackup || data.lastBackup < shift(now, -7)))
+    out.push(["", data.lastBackup ? `Last backup was ${day(data.lastBackup)}. Back up to keep your other devices in sync.` : "No backup yet. Back up to keep your data safe and your other devices in sync.", "backup", "Back up"]);
+  $("nudges").innerHTML = out.map(([cls, text, act, label]) =>
+    `<div class="card nudge ${cls}"><p>${esc(text)}</p><button type="button" data-act="${act}">${label}</button></div>`).join("");
+}
+
+function render() {
+  $("today").textContent = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+  for (const cur of ["TND", "EUR"]) {
+    const list = data.tx.filter(t => t.cur === cur);
+    const inSum = sumOf(list.filter(t => t.type === "in")), outSum = sumOf(list.filter(t => t.type === "out"));
+    const bal = inSum - outSum, floor = FLOOR[cur];
+    $("card-" + cur).innerHTML =
+      `<div class="label">${cur} balance</div>
+       <div class="big">${fmt(bal)} <small>${cur}</small></div>
+       <div class="inout"><span>In ${fmt(inSum)}</span><span>Out ${fmt(outSum)}</span></div>` +
+      (floor ? `<span class="pill ${bal < floor ? "warn" : "ok"}">${bal < floor ? "Below" : "Above"} ${floor} ${cur} floor</span>` : "") + smartBlock(cur);
+  }
+  renderFx();
+
+  // Caps: this month's spending per capped category; warn at 80%, flag over 100%.
+  const month = localISO().slice(0, 8) + "01";
+  $("caps").innerHTML = data.caps.length ? data.caps.map((c, i) => {
+    const used = spentSince(data.tx, c.cur, month, c.cat), p = used / c.amt;
+    const st = p >= 1 ? "bad" : p >= 0.8 ? "warn" : "ok";
+    return `<div class="row"><div class="name"><span class="icon">${esc(iconOf(c.cat))}</span>${esc(c.cat)}<span class="pill ${st}">${p >= 1 ? "Over cap" : Math.round(p * 100) + "%"}</span></div>
+      <div class="amt">${fmt(used)} / ${fmt(c.amt)} ${c.cur} <button type="button" class="linkbtn" data-rm="${i}" aria-label="Remove ${esc(c.cat)} cap">Remove</button></div>
+      <div class="bar cap-${st}"><span style="width:${Math.min(100, p * 100).toFixed(1)}%"></span></div></div>`;
+  }).join("") : `<div class="empty">No caps yet. Set one below.</div>`;
+  $("cap-cat").innerHTML = data.cats.map(c => `<option>${esc(c.name)}</option>`).join("");
+
+  // Insights: categories ranked by spending and by income, per currency.
+  const top = (cur, type) => {
+    const sums = {};
+    data.tx.filter(t => t.cur === cur && t.type === type).forEach(t => sums[t.cat] = (sums[t.cat] || 0) + t.amt);
+    const total = Object.values(sums).reduce((s, v) => s + v, 0);
+    return { total, list: Object.entries(sums).sort((a, b) => b[1] - a[1]) };
+  };
+  const block = (cur, type) => {
+    const { total, list } = top(cur, type);
+    const what = type === "out" ? "You spend most on" : "Most money comes from";
+    if (!list.length) return `<p class="lead">${what}</p><div class="empty">No ${cur} ${type === "out" ? "spending" : "income"} yet.</div>`;
+    return `<p class="lead">${what} <b>${esc(list[0][0])}</b></p>` + list.map(([name, v]) =>
+      `<div class="row"><div class="name"><span class="icon">${esc(iconOf(name))}</span>${esc(name)}</div>
+       <div class="amt">${fmt(v)} ${cur} · ${Math.round(v / total * 100)}%</div>
+       <div class="bar${type === "in" ? " inc" : ""}"><span style="width:${(v / total * 100).toFixed(1)}%"></span></div></div>`).join("");
+  };
+  $("insights").innerHTML = ["TND", "EUR"].map(cur =>
+    `<div><div class="label" style="margin-top:10px">${cur}</div>${block(cur, "out")}${block(cur, "in")}</div>`).join("");
+
+  const rows = [...data.tx].sort((a, b) => b.date.localeCompare(a.date));
+  $("tx").innerHTML = rows.length ? rows.map(t => `<li><button type="button" class="txrow" data-id="${esc(t.id)}" aria-label="Edit ${esc(t.desc || t.cat)}">
+      <span class="icon">${esc(iconOf(t.cat))}</span>
+      <span class="txmain"><span class="txtitle">${esc(t.desc || t.cat)}</span><span class="txsub">${esc(t.cat)} · ${day(t.date)}</span></span>
+      <span class="amt ${t.type === "in" ? "in" : ""}">${t.type === "in" ? "+" : "−"}${fmt(t.amt)} ${t.cur}</span></button></li>`).join("")
+    : `<li class="empty">No entries yet. Tap + Add entry to log your first one, or restore a backup below.</li>`;
+
+  const months = [...new Set(data.tx.map(t => t.date.slice(0, 7)))].sort().reverse();
+  $("rep-month").innerHTML = months.length ? months.map(m => `<option value="${m}">${monthName(m)}</option>`).join("") : `<option value="">No months yet</option>`;
+  $("rep-btn").disabled = !months.length;
+
+  $("sync-note").textContent = "Saves an encrypted file. Keep it in iCloud Drive, then use Restore on your other device. Restore replaces everything on that device. " +
+    (data.lastBackup ? `Last backup: ${day(data.lastBackup)}.` : "No backup yet.");
+  renderNudges();
+}
+
+/* ---------- Files out: share sheet on iPhone, download elsewhere ---------- */
+async function deliver(file) {
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: file.name }); return true; }
+    catch (e) { if (e.name === "AbortError") return false; }
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(file); a.download = file.name; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  return true;
+}
+const loadXLSX = () => window.XLSX ? Promise.resolve() : new Promise((ok, bad) => {
+  const s = document.createElement("script"); s.src = "xlsx.full.min.js"; s.onload = ok; s.onerror = bad; document.head.append(s);
+});
+
+async function downloadReport(m) {
+  $("rep-err").textContent = "";
+  try {
+    await loadXLSX();
+    const { summary, rows } = reportSheets(data, m);
+    const wb = XLSX.utils.book_new();
+    const s1 = XLSX.utils.aoa_to_sheet(summary); s1["!cols"] = [{ wch: 30 }, { wch: 16 }, { wch: 12 }, { wch: 12 }, { wch: 14 }];
+    const s2 = XLSX.utils.aoa_to_sheet(rows); s2["!cols"] = [{ wch: 12 }, { wch: 10 }, { wch: 9 }, { wch: 16 }, { wch: 28 }, { wch: 10 }];
+    XLSX.utils.book_append_sheet(wb, s1, "Summary");
+    XLSX.utils.book_append_sheet(wb, s2, "Transactions");
+    const file = new File([XLSX.write(wb, { bookType: "xlsx", type: "array" })], `Money report ${m}.xlsx`,
+      { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+    if (await deliver(file) && m > data.lastReport) { data.lastReport = m; save(); render(); }
+  } catch { $("rep-err").textContent = "Couldn't make the Excel file. Open the app once with internet, then try again."; }
+}
+
+async function backup() {
+  $("sync-err").textContent = "";
+  try {
+    const file = new File([JSON.stringify(await seal(key, salt, data))], `money-backup-${localISO()}.json`, { type: "application/json" });
+    if (await deliver(file)) { data.lastBackup = localISO(); save(); render(); }
+  } catch { $("sync-err").textContent = "Backup failed. Try again."; }
+}
+
+let pending = null;
+async function readBackup(file) {
+  $("sync-err").textContent = ""; $("restore-confirm").hidden = true; pending = null;
+  try {
+    const box = JSON.parse(await file.text());
+    if (box.plain) pending = fill(box.plain);           // one-time import file (not encrypted)
+    else if (box.app === "money" && box.ct) {
+      try { pending = fill(await unseal(await deriveKey(pass, unb64(box.salt)), box)); }
+      catch { $("sync-err").textContent = "This backup was made with a different passcode. Use the same passcode on both devices."; return; }
+    } else throw new Error("format");
+  } catch { if (!$("sync-err").textContent) $("sync-err").textContent = "That file isn't a Money backup."; return; }
+  $("restore-text").textContent = `Backup has ${pending.tx.length} entries${pending.lastBackup ? `, made ${day(pending.lastBackup)}` : ""}. This replaces the ${data.tx.length} entries on this device.`;
+  $("restore-confirm").hidden = false;
+}
+
+/* ---------- Step-by-step add / edit ---------- */
+let draft, step, editId, delArmed;
+
+const steps = [
+  { title: "Money in or out?", body: () => choices([["out", "↓", "Expense"], ["in", "↑", "Income"]], "type"),
+    check: () => draft.type ? "" : "Pick expense or income." },
+  { title: "Which currency?", body: () => choices([["TND", "د.ت", "Tunisian dinar"], ["EUR", "€", "Euro"]], "cur"),
+    check: () => draft.cur ? "" : "Pick a currency." },
+  { title: "Category", body: categoryStep, check: () => draft.cat ? "" : "Pick a category or add a new one." },
+  { title: "Description", body: () => {
+      $("wiz-body").innerHTML = `<label class="label" for="f-desc">What was it? (optional)</label>
+        <input type="text" id="f-desc" maxlength="80" placeholder="e.g. Gas, coffee, royalties" value="${esc(draft.desc)}">`;
+      const i = $("f-desc"); i.oninput = () => draft.desc = i.value; i.focus();
+    }, check: () => "" },
+  { title: "Amount", body: wheelStep, check: amountError },
+  { title: "Date", body: () => {
+      $("wiz-body").innerHTML = `<label class="label" for="f-date">When?</label><input type="date" id="f-date" value="${draft.date}">`;
+      const i = $("f-date"); i.onchange = () => draft.date = i.value;
+    }, check: () => draft.date ? "" : "Pick a date." },
+  { title: "Check and save", body: () => {
+      const r = [["Type", draft.type === "in" ? "Income" : "Expense"], ["Currency", draft.cur],
+                 ["Category", iconOf(draft.cat) + " " + draft.cat], ["Description", draft.desc || "—"],
+                 ["Amount", fmt(draft.amt) + " " + draft.cur], ["Date", day(draft.date)]];
+      $("wiz-body").innerHTML = `<dl class="review card">${r.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>`;
+    }, check: amountError },
+];
+
+function amountError() {
+  if (!(draft.amt > 0)) return "Amount must be more than 0.";
+  if (draft.type === "out") {
+    const avail = balance(data.tx, draft.cur, editId);
+    if (draft.amt > avail) return `Error: ${fmt(draft.amt)} ${draft.cur} is more than your ${draft.cur} balance (${fmt(avail)} ${draft.cur}).`;
+  }
+  return "";
+}
+
+function choices(opts, field) {
+  $("wiz-body").innerHTML = `<div class="choices">${opts.map(([v, ic, label]) =>
+    `<button type="button" class="choice" data-v="${v}" aria-pressed="${draft[field] === v}"><span class="icon">${ic}</span>${label}</button>`).join("")}</div>`;
+  $("wiz-body").querySelectorAll(".choice").forEach(b => b.onclick = () => { draft[field] = b.dataset.v; go(1); });
+}
+
+function categoryStep() {
+  let glyph = GLYPHS[0];
+  $("wiz-body").innerHTML = `<div class="choices">${data.cats.map(c =>
+      `<button type="button" class="choice" data-v="${esc(c.name)}" aria-pressed="${draft.cat === c.name}"><span class="icon">${esc(c.icon)}</span><span class="name">${esc(c.name)}</span></button>`).join("")}</div>
+    <div class="newcat" style="margin-top:16px">
+      <label class="label" for="f-newcat">New category</label>
+      <input type="text" id="f-newcat" maxlength="24" placeholder="Name">
+      <div class="glyphs" role="group" aria-label="Icon">${GLYPHS.map((g, i) => `<button type="button" data-g="${g}" aria-pressed="${i === 0}" aria-label="Icon ${g}">${g}</button>`).join("")}</div>
+      <button type="button" id="f-addcat">Add category</button>
+    </div>`;
+  $("wiz-body").querySelectorAll(".choice").forEach(b => b.onclick = () => { draft.cat = b.dataset.v; go(1); });
+  $("wiz-body").querySelectorAll(".glyphs button").forEach(b => b.onclick = () => {
+    glyph = b.dataset.g;
+    $("wiz-body").querySelectorAll(".glyphs button").forEach(x => x.setAttribute("aria-pressed", x === b));
+  });
+  $("f-addcat").onclick = () => {
+    const name = $("f-newcat").value.trim();
+    if (!name) { $("wiz-err").textContent = "Type a name for the new category."; return; }
+    if (data.cats.some(c => c.name.toLowerCase() === name.toLowerCase())) { $("wiz-err").textContent = "That category already exists."; return; }
+    data.cats.push({ name, icon: glyph }); save();
+    draft.cat = name; go(1);
+  };
+}
+
+function wheelStep() {
+  const places = [["Thousands", 1000], ["Hundreds", 100], ["Tens", 10], ["Ones", 1]];
+  const digit = p => Math.floor(draft.amt / p) % 10;
+  const avail = balance(data.tx, draft.cur || "TND", editId);
+  $("wiz-body").innerHTML = `
+    <div class="total" id="w-total">${fmt(draft.amt)} <small>${draft.cur}</small></div>
+    ${draft.type === "out" ? `<p class="avail">Available: ${fmt(avail)} ${draft.cur}</p><p class="avail" id="w-cap"></p>` : ""}
+    <div class="wheel">${places.map(([label, p]) => `<div class="wheel-col"><span class="label">${label}</span>
+      <div class="col-wrap"><div class="col" tabindex="0" data-p="${p}" role="spinbutton" aria-label="${label}" aria-valuemin="0" aria-valuemax="9" aria-valuenow="${digit(p)}">
+        <div class="pad"></div>${[0,1,2,3,4,5,6,7,8,9].map(d => `<div>${d}</div>`).join("")}<div class="pad"></div>
+      </div></div></div>`).join("")}</div>`;
+  const H = 52;
+  const cols = [...$("wiz-body").querySelectorAll(".col")];
+  const cap = data.caps.find(c => c.cat === draft.cat && c.cur === draft.cur);
+  const capNote = () => {
+    if (!cap || draft.type !== "out") return;
+    const used = spentSince(data.tx, draft.cur, localISO().slice(0, 8) + "01", draft.cat, editId) + draft.amt, p = used / cap.amt;
+    $("w-cap").textContent = `${draft.cat} this month: ${fmt(used)} of ${fmt(cap.amt)} ${draft.cur} cap (${Math.round(p * 100)}%)` +
+      (p >= 1 ? ". Over your cap." : p >= 0.8 ? ". Close to your cap." : "");
+    $("w-cap").className = "avail " + (p >= 1 ? "bad" : p >= 0.8 ? "warn" : "");
+  };
+  const sync = () => {
+    draft.amt = cols.reduce((s, c) => s + Number(c.getAttribute("aria-valuenow")) * Number(c.dataset.p), 0);
+    $("w-total").innerHTML = `${fmt(draft.amt)} <small>${draft.cur}</small>`;
+    $("wiz-err").textContent = draft.type === "out" && draft.amt > avail ? amountError() : "";
+    capNote();
+  };
+  cols.forEach(c => {
+    const mark = d => { c.setAttribute("aria-valuenow", d); [...c.children].forEach((el, i) => el.classList.toggle("sel", i === d + 1)); };
+    const set = d => { d = Math.max(0, Math.min(9, d)); c.scrollTo({ top: d * H, behavior: "smooth" }); };
+    mark(digit(Number(c.dataset.p)));
+    requestAnimationFrame(() => c.scrollTop = digit(Number(c.dataset.p)) * H);
+    let t;
+    c.addEventListener("scroll", () => { clearTimeout(t); t = setTimeout(() => { mark(Math.max(0, Math.min(9, Math.round(c.scrollTop / H)))); sync(); }, 60); });
+    c.addEventListener("keydown", e => {
+      const d = Number(c.getAttribute("aria-valuenow"));
+      if (e.key === "ArrowUp") { e.preventDefault(); set(d - 1); }
+      if (e.key === "ArrowDown") { e.preventDefault(); set(d + 1); }
+    });
+    [...c.children].forEach((el, i) => { if (!el.classList.contains("pad")) el.onclick = () => set(i - 1); });
+  });
+  capNote();
+}
+
+function show() {
+  const s = steps[step];
+  $("wiz-progress").innerHTML = steps.map((_, i) => `<span class="${i <= step ? "on" : ""}"></span>`).join("");
+  $("wiz-count").textContent = `Step ${step + 1} of ${steps.length}`;
+  $("wiz-title").textContent = (editId ? "Edit: " : "") + s.title;
+  $("wiz-err").textContent = "";
+  $("wiz-back").disabled = step === 0;
+  $("wiz-next").textContent = step === steps.length - 1 ? "Save" : "Next";
+  s.body();
+}
+
+function go(dir) {
+  if (dir > 0) {
+    const err = steps[step].check();
+    if (err) { $("wiz-err").textContent = err; return; }
+    if (step === steps.length - 1) return commit();
+  }
+  step = Math.max(0, Math.min(steps.length - 1, step + dir));
+  show();
+}
+
+function commit() {
+  if (editId) Object.assign(data.tx.find(t => t.id === editId), draft);
+  else data.tx.push({ id: crypto.randomUUID(), ...draft });
+  save(); closeWiz(); render();
+}
+
+function openWiz(id) {
+  editId = id || null; step = 0; delArmed = false;
+  const t = id && data.tx.find(x => x.id === id);
+  draft = t ? { type: t.type, cur: t.cur, cat: t.cat, desc: t.desc, amt: t.amt, date: t.date }
+            : { type: "", cur: "", cat: "", desc: "", amt: 0, date: localISO() };
+  $("wiz-del").hidden = !editId; $("wiz-del").textContent = "Delete";
+  $("home").inert = true; $("wiz").hidden = false; show();
+}
+function closeWiz() { $("wiz").hidden = true; $("home").inert = false; $("add-btn").focus(); }
+
+/* ---------- Wiring ---------- */
+$("add-btn").onclick = () => openWiz();
+$("wiz-next").onclick = () => go(1);
+$("wiz-back").onclick = () => go(-1);
+$("wiz-cancel").onclick = closeWiz;
+$("wiz-del").onclick = () => {
+  if (!delArmed) { delArmed = true; $("wiz-del").textContent = "Tap again to delete"; return; }
+  data.tx = data.tx.filter(t => t.id !== editId); save(); closeWiz(); render();
+};
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("wiz").hidden) closeWiz(); });
+$("tx").addEventListener("click", e => { const r = e.target.closest(".txrow"); if (r) openWiz(r.dataset.id); });
+$("caps").addEventListener("click", e => {
+  const b = e.target.closest("[data-rm]"); if (!b) return;
+  data.caps.splice(Number(b.dataset.rm), 1); save(); render();
+});
+$("cap-form").addEventListener("submit", e => {
+  e.preventDefault();
+  const cat = $("cap-cat").value, cur = $("cap-cur").value, amt = Math.round(Number($("cap-amt").value));
+  if (!(amt > 0)) { $("cap-err").textContent = "Enter a cap amount above 0."; return; }
+  $("cap-err").textContent = "";
+  const old = data.caps.find(c => c.cat === cat && c.cur === cur);
+  if (old) old.amt = amt; else data.caps.push({ cat, cur, amt });
+  $("cap-amt").value = ""; save(); render();
+});
+$("nudges").addEventListener("click", e => {
+  const act = e.target.closest("[data-act]")?.dataset.act;
+  if (act === "backup") backup();
+  if (act === "add") openWiz();
+  if (act === "report") downloadReport(prevMonthOf(localISO().slice(0, 7)));
+});
+$("rep-btn").onclick = () => $("rep-month").value && downloadReport($("rep-month").value);
+$("backup-btn").onclick = backup;
+$("restore-file").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) readBackup(f); };
+$("restore-no").onclick = () => { pending = null; $("restore-confirm").hidden = true; };
+$("restore-yes").onclick = () => { if (!pending) return; data = pending; pending = null; $("restore-confirm").hidden = true; save(); render(); };
+$("lock-now").onclick = () => location.reload(); // drops the key from memory
+
+/* ---------- Unlock ---------- */
+const stored = (() => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } })();
+if (!stored) {
+  $("lock-msg").textContent = "Create a passcode to protect your money data.";
+  $("pass1").autocomplete = "new-password"; $("pass2").hidden = false; $("lock-warn").hidden = false;
+  $("lock-btn").textContent = "Create passcode";
+}
+$("lock-form").addEventListener("submit", async e => {
+  e.preventDefault();
+  const p = $("pass1").value;
+  $("lock-err").textContent = ""; $("lock-btn").disabled = true;
+  try {
+    if (!stored) {
+      if (p.length < 4) throw new Error("Use at least 4 characters.");
+      if (p !== $("pass2").value) throw new Error("The two passcodes don't match.");
+      salt = crypto.getRandomValues(new Uint8Array(16));
+      key = await deriveKey(p, salt);
+      data = fresh();
+      await save();
+    } else {
+      salt = unb64(stored.salt);
+      key = await deriveKey(p, salt);
+      try { data = fill(await unseal(key, stored)); } catch { throw new Error("Wrong passcode."); }
+    }
+    pass = p;
+    $("lock").hidden = true; $("home").hidden = false;
+    render(); refreshFx();
+    navigator.storage?.persist?.();
+  } catch (err) { $("lock-err").textContent = err.message; }
+  finally { $("lock-btn").disabled = false; }
+});
+$("pass1").focus();
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+</script>
+</body>
+</html>
