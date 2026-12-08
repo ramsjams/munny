@@ -94,6 +94,9 @@ button:focus-visible, .btn:focus-within, input:focus-visible, select:focus-visib
 .formrow { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); align-items: center; }
 .formrow select, .formrow input { font: inherit; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); min-width: 0; }
 .formrow input[type="number"] { width: 110px; }
+.formrow input[type="password"] { flex: 1 1 200px; }
+.steps { padding-left: 20px; margin: 8px 0 0; display: grid; gap: 4px; }
+.steps a { color: var(--accent); }
 .err { color: var(--bad); font-weight: 600; margin: 0; min-height: 1.5em; }
 .nudge { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap;
   border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); background: color-mix(in srgb, var(--warn) 10%, var(--panel)); }
@@ -230,7 +233,30 @@ button:focus-visible, .btn:focus-within, input:focus-visible, select:focus-visib
   </section>
 
   <section class="card">
-    <div class="label">Backup and sync</div>
+    <div class="label">Sync between devices</div>
+    <div id="sync-off">
+      <p class="note">Keeps your iPhone and Mac in sync automatically through a private file in your GitHub account. The file is encrypted with your passcode, so GitHub can't read it. Set this up once on each device, using the same passcode.</p>
+      <ol class="note steps">
+        <li>Open <a href="https://github.com/settings/tokens/new?scopes=gist&amp;description=Money%20app%20sync" target="_blank" rel="noopener">this GitHub page</a>. The "gist" box is already ticked. Set Expiration to "No expiration", then click Generate token.</li>
+        <li>Copy the token (it starts with ghp_) and paste it below.</li>
+      </ol>
+      <form class="formrow" id="sync-form">
+        <input type="password" id="sync-token" placeholder="Paste token" aria-label="GitHub token" autocomplete="off" spellcheck="false">
+        <button type="submit" class="primary">Turn on sync</button>
+      </form>
+    </div>
+    <div id="sync-on" hidden>
+      <p class="note" id="sync-status"></p>
+      <div class="formrow">
+        <button type="button" id="sync-now">Sync now</button>
+        <button type="button" class="danger" id="sync-disconnect">Turn off sync on this device</button>
+      </div>
+    </div>
+    <p class="err" id="sync-err2" role="alert"></p>
+  </section>
+
+  <section class="card">
+    <div class="label">Backup file</div>
     <p class="note" id="sync-note"></p>
     <div class="formrow">
       <button type="button" id="backup-btn">Back up</button>
@@ -276,7 +302,8 @@ const DEFAULT_CATS = [
 const DEFAULT_CAPS = [
   { cat: "Music videos", cur: "TND", amt: 100 }, { cat: "Projects", cur: "TND", amt: 200 }, { cat: "Clothes", cur: "TND", amt: 100 },
 ];
-const fresh = () => ({ cats: structuredClone(DEFAULT_CATS), caps: structuredClone(DEFAULT_CAPS), tx: [], lastReport: "", lastBackup: "" });
+const fresh = () => ({ cats: structuredClone(DEFAULT_CATS), caps: structuredClone(DEFAULT_CAPS), tx: [], lastReport: "", lastBackup: "",
+  gone: {}, settingsUpdated: 0, sync: null }); // gone: deleted entry id -> time; sync: this device's GitHub link
 const fill = d => ({ ...fresh(), ...d }); // older or imported data may miss fields
 
 const $ = id => document.getElementById(id);
@@ -364,6 +391,19 @@ function reportSheets(d, m) {
   return { summary, rows };
 }
 
+// Combine two copies of the data: the newest version of each entry wins, deletions stick, settings go to the newest.
+// Keeps a's sync link, since that belongs to this device.
+function merge(a, b) {
+  const gone = { ...(a.gone || {}) };
+  for (const [id, t] of Object.entries(b.gone || {})) gone[id] = Math.max(gone[id] || 0, t);
+  const byId = {};
+  for (const t of [...a.tx, ...b.tx]) if (!byId[t.id] || (t.updated || 0) > (byId[t.id].updated || 0)) byId[t.id] = t;
+  const tx = Object.values(byId).filter(t => !(gone[t.id] >= (t.updated || 0)));
+  const s = (b.settingsUpdated || 0) > (a.settingsUpdated || 0) ? b : a;
+  return { ...a, tx, gone, cats: s.cats, caps: s.caps, settingsUpdated: s.settingsUpdated || 0,
+    lastReport: [a.lastReport || "", b.lastReport || ""].sort().pop(), lastBackup: [a.lastBackup || "", b.lastBackup || ""].sort().pop() };
+}
+
 { // self-checks on a made-up month, as of 8 Dec 2026
   const F = [
     { id: "a", date: "2026-11-02", type: "in",  cur: "TND", cat: "Pay",   desc: "", amt: 300 },
@@ -387,6 +427,14 @@ function reportSheets(d, m) {
   const s = reportSheets({ tx: F, caps: [] }, "2026-11");
   ok(JSON.stringify(s.summary[3]) === '["TND",300,150,150]' && s.rows.length === 5, "report sheets");
   ok(prevMonthOf("2026-01") === "2025-12", "previous month across a year");
+  const A = { tx: [{ id: "1", amt: 10, updated: 1 }, { id: "2", amt: 5, updated: 1 }, { id: "4", amt: 9, updated: 9 }], gone: { "4": 3 },
+              cats: ["x"], caps: [], settingsUpdated: 1, lastReport: "2026-10", lastBackup: "", sync: { token: "local" } };
+  const B = { tx: [{ id: "1", amt: 20, updated: 2 }, { id: "3", amt: 7, updated: 3 }], gone: { "2": 5 },
+              cats: ["y"], caps: [], settingsUpdated: 2, lastReport: "2026-11", lastBackup: "2026-12-01", sync: null };
+  const ids = m => m.tx.map(t => t.id + ":" + t.amt).sort().join();
+  const m1 = merge(A, B), m2 = merge(B, A);
+  ok(ids(m1) === "1:20,3:7,4:9" && ids(m1) === ids(m2), "merge: newest edit wins, deletion sticks, later edit survives older deletion");
+  ok(m1.cats[0] === "y" && m1.lastReport === "2026-11" && m1.lastBackup === "2026-12-01" && m1.sync.token === "local", "merge: settings and local link");
 }
 
 /* ---------- Encryption: AES-GCM with a key from the passcode (PBKDF2) ---------- */
@@ -409,14 +457,75 @@ async function unseal(k, box) {
 
 // Saves run one after another so a slow save never overwrites a newer one.
 let chain = Promise.resolve();
-function save() {
+function persist() {
   chain = chain.then(async () => {
     localStorage.setItem(KEY, JSON.stringify(await seal(key, salt, data)));
     saveFailed = false;
   }).catch(() => { saveFailed = true; renderNudges(); });
   return chain;
 }
+function save() { const p = persist(); scheduleSync(); return p; }
 let saveFailed = false;
+const shareable = () => ({ ...data, sync: null }); // never send this device's token anywhere
+
+/* ---------- Sync through a private GitHub gist holding the encrypted data ---------- */
+const GIST_FILE = "money.json", GIST_DESC = "Money app sync (encrypted)";
+let syncing = false, syncAgain = false, syncTimer, remoteKey = null;
+async function gh(path, opts = {}) {
+  const r = await fetch("https://api.github.com" + path, { ...opts, cache: "no-store",
+    headers: { Accept: "application/vnd.github+json", Authorization: `Bearer ${data.sync.token}`, ...(opts.body ? { "Content-Type": "application/json" } : {}) } });
+  if (r.status === 401 || r.status === 403) throw new Error("auth");
+  if (!r.ok) throw new Error("http");
+  return r.json();
+}
+const gistBody = async () => JSON.stringify({ files: { [GIST_FILE]: { content: JSON.stringify(await seal(key, salt, shareable())) } } });
+async function findOrCreateGist() {
+  const found = (await gh("/gists?per_page=100")).find(g => g.description === GIST_DESC && g.files[GIST_FILE]);
+  if (found) return found.id;
+  const body = JSON.parse(await gistBody());
+  return (await gh("/gists", { method: "POST", body: JSON.stringify({ ...body, description: GIST_DESC, public: false }) })).id;
+}
+// shortcut: two devices saving in the same second can make one write land first; the next sync merges it back, so nothing is lost.
+async function syncNow() {
+  if (!data || !data.sync) return;
+  if (syncing) { syncAgain = true; return; }
+  syncing = true; showSync("Syncing…");
+  try {
+    if (!data.sync.gistId) data.sync.gistId = await findOrCreateGist();
+    const f = (await gh(`/gists/${data.sync.gistId}`)).files[GIST_FILE];
+    if (f) {
+      const box = JSON.parse(f.truncated ? await (await fetch(f.raw_url, { cache: "no-store" })).text() : f.content);
+      if (!remoteKey || remoteKey.salt !== box.salt) remoteKey = { salt: box.salt, key: await deriveKey(pass, unb64(box.salt)) };
+      let remote;
+      try { remote = fill(await unseal(remoteKey.key, box)); } catch { throw new Error("passcode"); }
+      data = merge(data, remote);
+    }
+    await gh(`/gists/${data.sync.gistId}`, { method: "PATCH", body: await gistBody() });
+    data.sync.at = Date.now();
+    await persist(); render(); showSync("");
+  } catch (e) {
+    if (e.message === "auth" && !data.sync.at) { data.sync = null; persist(); render(); }
+    showSync(e.message === "auth" ? "GitHub didn't accept that token. Make a new one with the gist box ticked, then connect again."
+      : e.message === "passcode" ? "Another device synced with a different passcode. Use the same passcode on every device."
+      : navigator.onLine ? "Sync failed. It will try again." : "Offline. Your changes are saved here and will sync when you're back online.", true);
+  } finally {
+    syncing = false;
+    if (syncAgain) { syncAgain = false; scheduleSync(); }
+  }
+}
+function scheduleSync() { if (!data || !data.sync) return; clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 1500); }
+function showSync(msg, isErr) {
+  if (!data) return;
+  $("sync-err2").textContent = isErr ? msg : "";
+  if (!data.sync) return;
+  $("sync-status").textContent = !isErr && msg ? msg
+    : data.sync.at ? `Sync is on. Last synced ${new Date(data.sync.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}.`
+    : "Sync is on.";
+}
+function renderSync() {
+  $("sync-off").hidden = !!data.sync; $("sync-on").hidden = !data.sync;
+  if (data.sync && !syncing) showSync("");
+}
 
 /* ---------- Rendering ---------- */
 function smartBlock(cur) {
@@ -454,8 +563,8 @@ function renderNudges() {
     out.push(["", `Your ${monthName(pm)} report is ready.`, "report", "Download"]);
   if (new Date().getHours() >= 18 && !data.tx.some(t => t.date === now))
     out.push(["", "Nothing logged today. Add today's spending before you forget.", "add", "Add entry"]);
-  if (data.tx.length && (!data.lastBackup || data.lastBackup < shift(now, -7)))
-    out.push(["", data.lastBackup ? `Last backup was ${day(data.lastBackup)}. Back up to keep your other devices in sync.` : "No backup yet. Back up to keep your data safe and your other devices in sync.", "backup", "Back up"]);
+  if (data.tx.length && !data.sync && (!data.lastBackup || data.lastBackup < shift(now, -7)))
+    out.push(["", data.lastBackup ? `Last backup was ${day(data.lastBackup)}. Turn on sync below, or back up to keep your data safe.` : "No backup yet. Turn on sync below, or back up to keep your data safe.", "backup", "Back up"]);
   $("nudges").innerHTML = out.map(([cls, text, act, label]) =>
     `<div class="card nudge ${cls}"><p>${esc(text)}</p><button type="button" data-act="${act}">${label}</button></div>`).join("");
 }
@@ -515,8 +624,9 @@ function render() {
   $("rep-month").innerHTML = months.length ? months.map(m => `<option value="${m}">${monthName(m)}</option>`).join("") : `<option value="">No months yet</option>`;
   $("rep-btn").disabled = !months.length;
 
-  $("sync-note").textContent = "Saves an encrypted file. Keep it in iCloud Drive, then use Restore on your other device. Restore replaces everything on that device. " +
+  $("sync-note").textContent = "Saves an encrypted copy you can keep in iCloud Drive, in case you lose a device or your data. Restore replaces everything on this device. " +
     (data.lastBackup ? `Last backup: ${day(data.lastBackup)}.` : "No backup yet.");
+  renderSync();
   renderNudges();
 }
 
@@ -554,7 +664,7 @@ async function downloadReport(m) {
 async function backup() {
   $("sync-err").textContent = "";
   try {
-    const file = new File([JSON.stringify(await seal(key, salt, data))], `money-backup-${localISO()}.json`, { type: "application/json" });
+    const file = new File([JSON.stringify(await seal(key, salt, shareable()))], `money-backup-${localISO()}.json`, { type: "application/json" });
     if (await deliver(file)) { data.lastBackup = localISO(); save(); render(); }
   } catch { $("sync-err").textContent = "Backup failed. Try again."; }
 }
@@ -635,7 +745,7 @@ function categoryStep() {
     const name = $("f-newcat").value.trim();
     if (!name) { $("wiz-err").textContent = "Type a name for the new category."; return; }
     if (data.cats.some(c => c.name.toLowerCase() === name.toLowerCase())) { $("wiz-err").textContent = "That category already exists."; return; }
-    data.cats.push({ name, icon: glyph }); save();
+    data.cats.push({ name, icon: glyph }); data.settingsUpdated = Date.now(); save();
     draft.cat = name; go(1);
   };
 }
@@ -706,8 +816,9 @@ function go(dir) {
 }
 
 function commit() {
-  if (editId) Object.assign(data.tx.find(t => t.id === editId), draft);
-  else data.tx.push({ id: crypto.randomUUID(), ...draft });
+  const t = editId && data.tx.find(x => x.id === editId); // may be gone if another device deleted it meanwhile
+  if (t) Object.assign(t, draft, { updated: Date.now() });
+  else data.tx.push({ id: editId || crypto.randomUUID(), ...draft, updated: Date.now() });
   save(); closeWiz(); render();
 }
 
@@ -728,13 +839,13 @@ $("wiz-back").onclick = () => go(-1);
 $("wiz-cancel").onclick = closeWiz;
 $("wiz-del").onclick = () => {
   if (!delArmed) { delArmed = true; $("wiz-del").textContent = "Tap again to delete"; return; }
-  data.tx = data.tx.filter(t => t.id !== editId); save(); closeWiz(); render();
+  data.tx = data.tx.filter(t => t.id !== editId); data.gone[editId] = Date.now(); save(); closeWiz(); render();
 };
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("wiz").hidden) closeWiz(); });
 $("tx").addEventListener("click", e => { const r = e.target.closest(".txrow"); if (r) openWiz(r.dataset.id); });
 $("caps").addEventListener("click", e => {
   const b = e.target.closest("[data-rm]"); if (!b) return;
-  data.caps.splice(Number(b.dataset.rm), 1); save(); render();
+  data.caps.splice(Number(b.dataset.rm), 1); data.settingsUpdated = Date.now(); save(); render();
 });
 $("cap-form").addEventListener("submit", e => {
   e.preventDefault();
@@ -743,6 +854,7 @@ $("cap-form").addEventListener("submit", e => {
   $("cap-err").textContent = "";
   const old = data.caps.find(c => c.cat === cat && c.cur === cur);
   if (old) old.amt = amt; else data.caps.push({ cat, cur, amt });
+  data.settingsUpdated = Date.now();
   $("cap-amt").value = ""; save(); render();
 });
 $("nudges").addEventListener("click", e => {
@@ -755,8 +867,19 @@ $("rep-btn").onclick = () => $("rep-month").value && downloadReport($("rep-month
 $("backup-btn").onclick = backup;
 $("restore-file").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) readBackup(f); };
 $("restore-no").onclick = () => { pending = null; $("restore-confirm").hidden = true; };
-$("restore-yes").onclick = () => { if (!pending) return; data = pending; pending = null; $("restore-confirm").hidden = true; save(); render(); };
+$("restore-yes").onclick = () => { if (!pending) return; data = { ...pending, sync: data.sync }; pending = null; $("restore-confirm").hidden = true; save(); render(); };
 $("lock-now").onclick = () => location.reload(); // drops the key from memory
+$("sync-form").addEventListener("submit", e => {
+  e.preventDefault();
+  const token = $("sync-token").value.trim();
+  if (!token) { $("sync-err2").textContent = "Paste your GitHub token first."; return; }
+  data.sync = { token, gistId: "", at: 0 }; $("sync-token").value = "";
+  persist(); render(); syncNow();
+});
+$("sync-now").onclick = syncNow;
+$("sync-disconnect").onclick = () => { data.sync = null; persist(); render(); $("sync-err2").textContent = ""; };
+window.addEventListener("online", scheduleSync);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) syncNow(); });
 
 /* ---------- Unlock ---------- */
 const stored = (() => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } })();
@@ -784,7 +907,7 @@ $("lock-form").addEventListener("submit", async e => {
     }
     pass = p;
     $("lock").hidden = true; $("home").hidden = false;
-    render(); refreshFx();
+    render(); refreshFx(); syncNow();
     navigator.storage?.persist?.();
   } catch (err) { $("lock-err").textContent = err.message; }
   finally { $("lock-btn").disabled = false; }
